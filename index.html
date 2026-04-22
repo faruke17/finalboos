@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>نظام البلاك جاك - جولات متعددة</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background-color: #0a2e18; color: white; text-align: center; padding: 10px; margin: 0; }
+        .container { max-width: 900px; margin: 15px auto; background: #121212; padding: 25px; border-radius: 20px; border: 4px solid #d4af37; box-shadow: 0 0 25px rgba(0,0,0,0.7); }
+        .settings-bar { background: #1e1e1e; padding: 15px; border-radius: 10px; margin-bottom: 20px; border: 1px dashed #d4af37; }
+        select { padding: 8px; font-size: 1rem; border-radius: 5px; background: #d4af37; color: black; font-weight: bold; }
+        .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 25px; }
+        .stat-card { background: #262626; padding: 15px; border-radius: 12px; border-bottom: 4px solid #d4af37; }
+        .stat-card span { display: block; font-size: 1.8rem; font-weight: bold; color: #d4af37; }
+        .section { background: #1c1c1c; margin: 15px 0; padding: 15px; border-radius: 10px; border: 1px solid #333; }
+        .cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(55px, 1fr)); gap: 8px; margin-top: 10px; }
+        button { padding: 12px 5px; font-size: 1.1rem; cursor: pointer; border-radius: 8px; border: none; font-weight: bold; transition: 0.2s; }
+        .btn-dealer { background: #ffcc00; color: black; }
+        .btn-player { background: #00ccff; color: black; }
+        #advice-container { margin-top: 20px; padding: 20px; border-radius: 15px; background: #252525; border: 2px solid #444; }
+        #advice-text { font-size: 1.8rem; color: #00ff00; font-weight: bold; }
+        .next-round-btn { background: #27ae60; color: white; width: 100%; margin-top: 15px; font-size: 1.3rem; padding: 15px; }
+        .reset-btn { background: #e74c3c; color: white; margin-top: 10px; width: 100%; font-size: 0.9rem; }
+        .log { font-size: 0.85rem; color: #888; margin-top: 15px; text-align: left; direction: ltr; padding: 10px; background: #000; border-radius: 8px; max-height: 100px; overflow-y: auto; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>مساعد البلاك جاك المحترف</h1>
+
+    <div class="settings-bar">
+        <label>عدد الرزم: </label>
+        <select id="deck-select" onchange="resetShoe()">
+            <option value="6">6 رزم</option>
+            <option value="8">8 رزم</option>
+            <option value="10">10 رزم</option>
+            <option value="12">12 رزم</option>
+        </select>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-card">العد الجاري<span id="running-count">0</span></div>
+        <div class="stat-card">العد الحقيقي (TC)<span id="true-count">0.00</span></div>
+        <div class="stat-card">الرزم المتبقية<span id="decks-left">6.0</span></div>
+    </div>
+
+    <div class="section">
+        <h3>كرت الموزع</h3>
+        <div class="cards-grid" id="dealer-buttons"></div>
+        <p>الموزع: <strong id="selected-dealer" style="color: #ffcc00;">?</strong></p>
+    </div>
+
+    <div class="section">
+        <h3>بطاقاتك</h3>
+        <div class="cards-grid" id="player-buttons"></div>
+        <p>مجموعك: <strong id="player-sum" style="color: #00ccff;">0</strong></p>
+    </div>
+
+    <div id="advice-container">
+        <div id="advice-text">أدخل البطاقات...</div>
+        <div id="bet-suggestion" style="color:gold; margin-top:10px;"></div>
+    </div>
+
+    <button class="next-round-btn" onclick="nextRound()">جولة جديدة (Next Round)</button>
+    <button class="reset-btn" onclick="resetShoe()">تصفير الحذاء بالكامل (New Shoe)</button>
+
+    <div class="log" id="game-log">سجل الحذاء:</div>
+</div>
+
+<script>
+    let totalDecks, totalCards, cardsDealt, runningCount, playerSum, dealerUpCard, hasAce;
+
+    function initVariables() {
+        totalDecks = parseInt(document.getElementById('deck-select').value);
+        totalCards = totalDecks * 52;
+        cardsDealt = 0;
+        runningCount = 0;
+        resetRoundStats();
+    }
+
+    function resetRoundStats() {
+        playerSum = 0;
+        dealerUpCard = 0;
+        hasAce = false;
+        document.getElementById('player-sum').innerText = "0";
+        document.getElementById('selected-dealer').innerText = "?";
+        document.getElementById('advice-text').innerText = "جولة جديدة.. بانتظار الكروت";
+    }
+
+    function createButtons() {
+        const labels = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
+        const values = [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10, 11];
+        
+        const dDiv = document.getElementById('dealer-buttons');
+        const pDiv = document.getElementById('player-buttons');
+        dDiv.innerHTML = ''; pDiv.innerHTML = '';
+
+        labels.forEach((label, i) => {
+            let bD = document.createElement('button');
+            bD.innerText = label; bD.className = 'btn-dealer';
+            bD.onclick = () => { dealerUpCard = values[i]; document.getElementById('selected-dealer').innerText = label; updateLogic(values[i]); };
+            dDiv.appendChild(bD);
+
+            let bP = document.createElement('button');
+            bP.innerText = label; bP.className = 'btn-player';
+            bP.onclick = () => { 
+                if(label === 'A') hasAce = true;
+                playerSum += values[i];
+                if(playerSum > 21 && hasAce) { playerSum -= 10; hasAce = false; }
+                document.getElementById('player-sum').innerText = playerSum;
+                updateLogic(values[i]);
+            };
+            pDiv.appendChild(bP);
+        });
+    }
+
+    function updateLogic(val) {
+        cardsDealt++;
+        if (val >= 2 && val <= 6) runningCount++;
+        else if (val >= 10 || val === 11) runningCount--;
+
+        let decksRem = Math.max(0.5, (totalCards - cardsDealt) / 52);
+        let tc = runningCount / decksRem;
+
+        document.getElementById('running-count').innerText = runningCount;
+        document.getElementById('true-count').innerText = tc.toFixed(2);
+        document.getElementById('decks-left').innerText = decksRem.toFixed(1);
+        
+        applyStrategy(tc);
+    }
+
+    function applyStrategy(tc) {
+        let adv = "";
+        let bet = (tc <= 1) ? "1 وحدة" : (tc < 3) ? "4 وحدات" : "8 وحدات!!";
+        
+        // أمثلة للانحرافات الاحترافية
+        if (dealerUpCard === 11 && tc >= 3) adv = "تأمين (INSURANCE)";
+        else if (playerSum === 16 && dealerUpCard === 10 && tc >= 0) adv = "توقف (STAND)";
+        else if (playerSum >= 17) adv = "توقف (STAND)";
+        else if (playerSum <= 11) adv = "اسحب (HIT)";
+        else {
+            adv = (dealerUpCard <= 6) ? "توقف (STAND)" : "اسحب (HIT)";
+        }
+
+        document.getElementById('advice-text').innerText = adv;
+        document.getElementById('bet-suggestion').innerText = "الرهان المقترح: " + bet;
+    }
+
+    function nextRound() {
+        resetRoundStats();
+        logToScreen("--- جولة جديدة بدأت ---");
+    }
+
+    function resetShoe() {
+        if(confirm("هل تريد تصفير الحذاء بالكامل؟")) {
+            initVariables();
+            document.getElementById('running-count').innerText = "0";
+            document.getElementById('true-count').innerText = "0.00";
+            document.getElementById('game-log').innerHTML = "تم تصفير الحذاء.";
+            nextRound();
+        }
+    }
+
+    function logToScreen(m) {
+        const l = document.getElementById('game-log');
+        l.innerHTML += "<br>" + m; l.scrollTop = l.scrollHeight;
+    }
+
+    initVariables();
+    createButtons();
+</script>
+</body>
+</html>
